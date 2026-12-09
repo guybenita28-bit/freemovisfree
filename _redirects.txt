@@ -1,0 +1,1 @@
+/api/*  https://tqhzpuctdymdmsnwoxks.supabase.co/:splat  200
