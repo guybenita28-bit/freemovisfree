@@ -1,32 +1,219 @@
-exports.handler = async (event) => {
-  const SUPABASE_URL = "https://supabase.co";
-  const SUPABASE_KEY = "sb_publishable_W_RXb-Zl-6qR0r1GnpKGiA_C1FF-rmG";
-  
-  const path = event.path.replace('/.netlify/functions/api', '');
-  const query = event.rawQuery ? `?${event.rawQuery}` : '';
-  const targetUrl = `${SUPABASE_URL}${path}${query}`;
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Movies</title>
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#e50914">
+    <style>
+        body { font-family: system-ui, -apple-system, sans-serif; background: #141414; color: #fff; margin: 0; padding: 20px; }
+        header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; padding-bottom: 15px; margin-bottom: 25px; flex-wrap: wrap; gap: 10px; }
+        h1 { color: #e50914; margin: 0; }
+        .btn { background: #e50914; color: white; border: none; padding: 10px 16px; border-radius: 6px; font-size: 15px; cursor: pointer; font-weight: bold; }
+        .btn:hover { background: #b20710; }
+        .btn-gray { background: #333; }
+        .btn-gray:hover { background: #444; }
+        #installBtn { display: none; background: #28a745; }
+        .panel { background: #1f1f1f; padding: 20px; border-radius: 10px; margin-bottom: 25px; border: 1px solid #333; }
+        .form-row { display: flex; flex-wrap: wrap; gap: 12px; }
+        input { padding: 10px; border-radius: 6px; border: 1px solid #444; background: #2b2b2b; color: white; font-size: 15px; flex: 1; min-width: 200px; }
+        .movies-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
+        .movie-card { background: #1f1f1f; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        video { width: 100%; height: 180px; object-fit: cover; background: black; }
+        .movie-info { padding: 15px; display: flex; justify-content: space-between; align-items: center; }
+        .hidden { display: none !important; }
+        #statusBox { background: #222; border: 1px solid #555; padding: 12px; border-radius: 6px; margin-bottom: 20px; color: #4dff88; font-family: monospace; }
+    </style>
+</head>
+<body>
 
-  const headers = {
-    'apikey': SUPABASE_KEY,
-    'Content-Type': 'application/json'
-  };
-  if (event.headers.authorization) {
-    headers['Authorization'] = event.headers.authorization;
-  }
+<header>
+    <h1>🎬 My Movies</h1>
+    <div>
+        <button id="installBtn" class="btn">📲 Install App</button>
+        <button id="showLoginBtn" class="btn btn-gray" onclick="toggleLogin()">🔐 Admin Login</button>
+        <button id="logoutBtn" class="btn btn-gray hidden" onclick="logoutAdmin()">Logout</button>
+    </div>
+</header>
 
-  try {
-    const response = await fetch(targetUrl, {
-      method: event.httpMethod,
-      headers: headers,
-      body: ['POST', 'PUT', 'PATCH'].includes(event.httpMethod) ? event.body : undefined
+<div id="statusBox">System ready</div>
+
+<section id="loginPanel" class="panel hidden">
+    <h3>Admin Login</h3>
+    <div class="form-row">
+        <input type="email" id="adminEmail" placeholder="Email">
+        <input type="password" id="adminPass" placeholder="Password">
+        <button type="button" class="btn" onclick="loginAdmin()">Sign In</button>
+    </div>
+</section>
+
+<section id="uploadPanel" class="panel hidden">
+    <h3>➕ Add New Movie</h3>
+    <div class="form-row">
+        <input type="text" id="movieTitle" placeholder="Movie title...">
+        <input type="url" id="movieUrl" placeholder="Direct video URL (MP4)...">
+        <button type="button" class="btn" onclick="addMovie()">Publish Movie</button>
+    </div>
+</section>
+
+<main class="movies-grid" id="moviesGrid">Loading movies...</main>
+
+<script>
+    const SUPABASE_URL = "/.netlify/functions/api";
+    const SUPABASE_KEY = "sb_publishable_W_RXb-Zl-6qR0r1GnpKGiA_C1FF-rmG";
+
+    let accessToken = localStorage.getItem('sb_token') || null;
+    const statusBox = document.getElementById('statusBox');
+
+    function setStatus(msg, isError = false) {
+        statusBox.style.color = isError ? '#ff4d4d' : '#4dff88';
+        statusBox.textContent = msg;
+    }
+
+    function toggleLogin() {
+        document.getElementById('loginPanel').classList.toggle('hidden');
+    }
+
+    function updateUI() {
+        const isAdmin = !!accessToken;
+        document.getElementById('uploadPanel').classList.toggle('hidden', !isAdmin);
+        document.getElementById('loginPanel').classList.add('hidden');
+        document.getElementById('showLoginBtn').classList.toggle('hidden', isAdmin);
+        document.getElementById('logoutBtn').classList.toggle('hidden', !isAdmin);
+        loadMovies();
+    }
+
+    async function loginAdmin() {
+        const email = document.getElementById('adminEmail').value.trim();
+        const password = document.getElementById('adminPass').value;
+        if (!email || !password) return setStatus("ERROR: Enter email and password.", true);
+
+        setStatus("Signing in...");
+        try {
+            const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+                method: 'POST',
+                headers: {
+                    'apikey': SUPABASE_KEY,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ email, password })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error_description || data.msg || "Login failed");
+
+            accessToken = data.access_token;
+            localStorage.setItem('sb_token', accessToken);
+            setStatus("Logged in as Admin!");
+            updateUI();
+        } catch (err) {
+            setStatus("LOGIN ERROR: " + err.message, true);
+        }
+    }
+
+    function logoutAdmin() {
+        accessToken = null;
+        localStorage.removeItem('sb_token');
+        setStatus("Logged out.");
+        updateUI();
+    }
+
+    async function addMovie() {
+        const title = document.getElementById('movieTitle').value.trim();
+        const url = document.getElementById('movieUrl').value.trim();
+        if (!title || !url) return setStatus("ERROR: Missing title or URL.", true);
+
+        setStatus("Publishing movie...");
+        try {
+            const res = await fetch(`${SUPABASE_URL}/rest/v1/movies`, {
+                method: 'POST',
+                headers: {
+                    'apikey': SUPABASE_KEY,
+                    'Authorization': `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'return=minimal'
+                },
+                body: JSON.stringify({ title, url })
+            });
+            if (!res.ok) {
+                const errData = await res.json();
+                throw new Error(errData.message || "Failed to publish");
+            }
+
+            document.getElementById('movieTitle').value = '';
+            document.getElementById('movieUrl').value = '';
+            setStatus("Movie published successfully!");
+            loadMovies();
+        } catch (err) {
+            setStatus("PUBLISH ERROR: " + err.message, true);
+        }
+    }
+
+    async function deleteMovie(id) {
+        if (!confirm("Delete this movie?")) return;
+        try {
+            const res = await fetch(`${SUPABASE_URL}/rest/v1/movies?id=eq.${id}`, {
+                method: 'DELETE',
+                headers: {
+                    'apikey': SUPABASE_KEY,
+                    'Authorization': `Bearer ${accessToken}`
+                }
+            });
+            if (!res.ok) throw new Error("Delete failed");
+            setStatus("Movie deleted.");
+            loadMovies();
+        } catch (err) {
+            setStatus("DELETE ERROR: " + err.message, true);
+        }
+    }
+
+    async function loadMovies() {
+        const grid = document.getElementById('moviesGrid');
+        try {
+            const res = await fetch(`${SUPABASE_URL}/rest/v1/movies?select=*&order=created_at.desc`, {
+                headers: { 'apikey': SUPABASE_KEY }
+            });
+            const movies = await res.json();
+            if (!res.ok) throw new Error(movies.message || "Failed to load movies");
+
+            if (movies.length === 0) {
+                grid.innerHTML = '<p style="color:#888;">No movies uploaded yet.</p>';
+                return;
+            }
+
+            grid.innerHTML = '';
+            movies.forEach(movie => {
+                grid.innerHTML += `
+                    <div class="movie-card">
+                        <video controls src="${movie.url}"></video>
+                        <div class="movie-info">
+                            <strong>${movie.title}</strong>
+                            ${accessToken ? `<button class="btn" style="padding:4px 8px" onclick="deleteMovie(${movie.id})">Delete</button>` : ''}
+                        </div>
+                    </div>`;
+            });
+        } catch (err) {
+            grid.innerHTML = `<p style="color:#ff4d4d;">Load error: ${err.message}</p>`;
+        }
+    }
+
+    updateUI();
+
+    if ('serviceWorker' in navigator && window.location.protocol !== 'file:') {
+        navigator.serviceWorker.register('sw.js');
+    }
+    let deferredPrompt;
+    window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        document.getElementById('installBtn').style.display = 'inline-block';
     });
-    const text = await response.text();
-    return {
-      statusCode: response.status,
-      headers: { 'Content-Type': 'application/json' },
-      body: text || '{}'
-    };
-  } catch (err) {
-    return { statusCode: 500, body: JSON.stringify({ message: err.message }) };
-  }
-};
+    document.getElementById('installBtn').addEventListener('click', () => {
+        if (deferredPrompt) {
+            deferredPrompt.prompt();
+            deferredPrompt = null;
+        }
+    });
+</script>
+</body>
+</html>
